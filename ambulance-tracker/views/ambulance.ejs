@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ambulance Emergency System</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            text-align: center;
+            padding: 20px;
+            background-color: #f4f4f4;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+            width: 90%;
+            max-width: 400px;
+        }
+
+        h1 {
+            color: #d32f2f;
+            font-size: 24px;
+            margin-bottom: 30px;
+        }
+
+        button {
+            padding: 15px;
+            font-size: 18px;
+            font-weight: bold;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            margin: 10px 0;
+            width: 100%;
+            transition: background-color 0.3s;
+        }
+
+        #startBtn {
+            background-color: #d32f2f;
+        }
+
+        #startBtn:active {
+            background-color: #b71c1c;
+        }
+
+        #stopBtn {
+            background-color: #555;
+            display: none;
+        }
+
+        #stopBtn:active {
+            background-color: #333;
+        }
+
+        .statusBox {
+            margin-top: 20px;
+            font-size: 20px;
+            font-weight: bold;
+            padding: 20px;
+            border-radius: 8px;
+            background-color: #eee;
+            border: 1px solid #ddd;
+            color: #333;
+        }
+
+        .active-status {
+            background-color: #ffebee;
+            border-color: #ffcdd2;
+            color: #d32f2f;
+            animation: pulse 1.5s infinite;
+        }
+
+        .error-status {
+            background-color: #fff3e0;
+            border-color: #ffe0b2;
+            color: #e65100;
+        }
+
+        @keyframes pulse {
+            0% {
+                transform: scale(1);
+            }
+
+            50% {
+                transform: scale(1.02);
+            }
+
+            100% {
+                transform: scale(1);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>Ambulance Emergency System</h1>
+
+        <button id="startBtn">Start Emergency</button>
+        <button id="stopBtn">Stop Emergency</button>
+
+        <div class="statusBox" id="statusText">Status: Stopped</div>
+    </div>
+
+    <script>
+        const centralServerUrl = 'http://10.180.104.69:3000/api/location';
+        let watchId = null;
+        let locationInterval = null;
+
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const statusText = document.getElementById('statusText');
+
+        // Send location data securely over fetch
+        function sendLocation(position) {
+            const lat = position.coords.latitude;
+            const lng = position.coords.longitude;
+
+            console.log(`Sending GPS to ${centralServerUrl}: lat=${lat.toFixed(7)}, lng=${lng.toFixed(7)}`);
+
+            const payload = JSON.stringify({ lat, lng });
+
+            // Send to local terminal for precise printing every 2 seconds
+            fetch('/log', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: payload
+            }).catch(err => console.error("Local log failed:", err));
+
+            // Send to central server
+            fetch(centralServerUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: payload
+            })
+                .then(res => {
+                    if (!res.ok) {
+                        console.error("Server responded with status:", res.status);
+                    }
+                })
+                .catch(err => {
+                    console.error("Fetch request failed:", err);
+                });
+        }
+
+        // Handle GPS retrieval errors properly
+        function handleError(error) {
+            console.error("GPS Error:", error);
+
+            // Show GPS Error status
+            statusText.innerText = "Status: GPS Permission Needed";
+            statusText.className = "statusBox error-status";
+
+            // Revert buttons
+            startBtn.style.display = "block";
+            stopBtn.style.display = "none";
+
+            stopTracking();
+        }
+
+        function stopTracking() {
+            if (watchId !== null) {
+                navigator.geolocation.clearWatch(watchId);
+                watchId = null;
+            }
+            if (locationInterval !== null) {
+                clearInterval(locationInterval);
+                locationInterval = null;
+            }
+        }
+
+        startBtn.addEventListener('click', () => {
+            if ("geolocation" in navigator) {
+                // Update UI state to Active
+                startBtn.style.display = "none";
+                stopBtn.style.display = "block";
+
+                statusText.innerText = "Status: Emergency Active";
+                statusText.className = "statusBox active-status";
+
+                // Initialize continuous position watching
+                watchId = navigator.geolocation.watchPosition(sendLocation, handleError, {
+                    enableHighAccuracy: true,
+                    timeout: 5000,
+                    maximumAge: 0
+                });
+
+                // Guarantee update to central server every 2 seconds
+                locationInterval = setInterval(() => {
+                    navigator.geolocation.getCurrentPosition(sendLocation, handleError, {
+                        enableHighAccuracy: true
+                    });
+                }, 2000);
+
+            } else {
+                statusText.innerText = "Status: GPS Permission Needed";
+                statusText.className = "statusBox error-status";
+            }
+        });
+
+        stopBtn.addEventListener('click', () => {
+            stopTracking();
+
+            // Update UI state to Stopped
+            startBtn.style.display = "block";
+            stopBtn.style.display = "none";
+
+            statusText.innerText = "Status: Stopped";
+            statusText.className = "statusBox";
+        });
+    </script>
+</body>
+
+</html>
